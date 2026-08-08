@@ -200,9 +200,23 @@
       <div class="tabpanel active" data-tab="import">
         <div id="dropzone"><b>上傳 .OBJ 白模</b>點擊選擇檔案（僅幾何，不含材質貼圖）</div>
         <input type="file" id="fileInput" accept=".obj" style="display:none" />
+        <div class="fieldgroup-title">模型同步給其他人</div>
+        <label class="hint" style="display:flex;align-items:center;gap:6px;margin-bottom:8px;cursor:pointer">
+          <input type="checkbox" id="syncPeerModel" checked style="width:auto"> 透過 PeerJS 傳給線上成員（免雲端，雙方需同時在線）
+        </label>
+        <label class="hint" style="display:flex;align-items:center;gap:6px;margin-bottom:8px;cursor:pointer">
+          <input type="checkbox" id="syncCloudModel" style="width:auto"> 上傳到雲端並分享網址（晚加入也能下載）
+        </label>
+        <div id="cloudConfig" style="display:none;margin-bottom:12px;padding:10px;background:var(--bg);border-radius:4px;border:1px solid var(--line)">
+          <div class="hint" style="margin-bottom:8px">使用免費 <b>Supabase Storage</b>（自行建立專案後貼上金鑰，資料存在你的帳號下）</div>
+          <div class="field"><label>Project URL</label><input type="text" id="sbUrl" placeholder="https://xxxx.supabase.co" style="width:100%"></div>
+          <div class="field"><label>Anon Key</label><input type="text" id="sbKey" placeholder="eyJhbGciOi..." style="width:100%"></div>
+          <div class="field"><label>Bucket 名稱</label><input type="text" id="sbBucket" value="olinekey-models" style="width:100%"></div>
+          <button class="ghost" id="btnSaveCloudCfg" style="width:100%">儲存雲端設定（本機記住）</button>
+        </div>
         <div class="fieldgroup-title">場景物件</div>
         <ul id="objlist"></ul>
-        <div class="hint">模型檔僅保存在你目前的瀏覽器分頁中，儲存版本時只會同步攝影機與動畫資料，不會同步模型檔本身（除非檔案夠小，見「版本」分頁說明）。</div>
+        <div class="hint">上傳後可依上方選項同步模型。PeerJS 僅限當下連線的人；雲端適合晚到的協作者。大檔建議 &lt; 8MB。</div>
       </div>
 
       <div class="tabpanel" data-tab="camera">
@@ -236,7 +250,7 @@
         <div class="fieldgroup-title">儲存目前版本</div>
         <div class="field"><textarea id="versionNote" placeholder="這版改了什麼？（選填）"></textarea></div>
         <button class="primary" id="btnSaveVersion" style="width:100%">儲存版本到「demo」專案</button>
-        <div class="hint">即時共編：相同「專案代碼」的人會透過 PeerJS（P2P）自動同步攝影機、關鍵影格與模型位置。第一個進入的人成為 Host。版本功能仍可手動存檔分享。模型檔本身建議各自匯入相同 .obj（大檔不會即時傳）。</div>
+        <div class="hint">即時共編：相同專案代碼會同步攝影機、關鍵影格與模型位置。模型本體可在「匯入」分頁勾選 PeerJS 或雲端同步。版本功能可手動存檔分享。</div>
         <div class="fieldgroup-title">版本紀錄</div>
         <div id="versionList"><div class="empty-list">尚無版本，或尚未載入。</div></div>
         <button class="ghost" id="btnRefreshVersions" style="width:100%; margin-top:8px;">重新整理版本列表</button>
@@ -579,20 +593,148 @@
     renderKeyMarks();
   }
 
+  function addObjFromRemote(id, name, text){
+    if (sceneObjects.some(o => o.id === id || (o.name === name && o.text === text))) {
+      setStatus('模型已存在：' + name);
+      return;
+    }
+    try {
+      const mesh = buildMeshFromOBJText(text, name);
+      scene.add(mesh);
+      sceneObjects.push({ id: id || ('obj_' + Date.now()), name, mesh, text, keyframes: [] });
+      refreshObjList();
+      setStatus('已從遠端載入模型：' + name);
+    } catch(e) {
+      setStatus('遠端模型載入失敗：' + name);
+    }
+  }
+
+  const MODEL_CHUNK = 12000; // PeerJS 分塊大小
+  const pendingModelChunks = {}; // transferId -> { id, name, chunks[], total, from }
+
+  function sendModelViaPeer(obj){
+    if (!peerConnections.length || !obj || !obj.text) return;
+    if (obj.text.length > 12_000_000) {
+      setStatus('模型過大，PeerJS 略過（請改用雲端）');
+      return;
+    }
+    const transferId = 't_' + Date.now() + '_' + Math.floor(Math.random()*9999);
+    const text = obj.text;
+    const total = Math.ceil(text.length / MODEL_CHUNK) || 1;
+    const meta = { type: 'model-meta', transferId, id: obj.id, name: obj.name, total, size: text.length, author: authorName };
+    broadcastPeer(meta);
+    for (let i = 0; i < total; i++) {
+      const chunk = text.slice(i * MODEL_CHUNK, (i + 1) * MODEL_CHUNK);
+      broadcastPeer({ type: 'model-chunk', transferId, index: i, chunk });
+    }
+    broadcastPeer({ type: 'model-done', transferId });
+    setStatus('已透過 PeerJS 傳送模型給 ' + peerConnections.length + ' 人：' + obj.name);
+  }
+
+  async function uploadModelToSupabase(obj){
+    const url = (document.getElementById('sbUrl')?.value || '').trim().replace(/\/$/, '');
+    const key = (document.getElementById('sbKey')?.value || '').trim();
+    const bucket = (document.getElementById('sbBucket')?.value || 'olinekey-models').trim();
+    if (!url || !key) {
+      setStatus('請先填寫並儲存 Supabase 設定');
+      return null;
+    }
+    if (!obj.text) return null;
+    const path = currentProjectId() + '/' + obj.id + '_' + encodeURIComponent(obj.name).replace(/%/g, '');
+    const endpoint = url + '/storage/v1/object/' + bucket + '/' + path;
+    try {
+      setStatus('上傳雲端中…');
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + key,
+          'apikey': key,
+          'Content-Type': 'text/plain',
+          'x-upsert': 'true'
+        },
+        body: obj.text
+      });
+      if (!res.ok) {
+        const t = await res.text().catch(() => '');
+        throw new Error(res.status + ' ' + t.slice(0, 120));
+      }
+      const publicUrl = url + '/storage/v1/object/public/' + bucket + '/' + path;
+      // 通知其他人
+      broadcastPeer({ type: 'model-url', id: obj.id, name: obj.name, url: publicUrl, author: authorName });
+      if (window.storage) {
+        try {
+          await window.storage.set('modelurl:' + currentProjectId() + ':' + obj.id, JSON.stringify({ id: obj.id, name: obj.name, url: publicUrl }), true);
+        } catch(e) {}
+      }
+      setStatus('雲端上傳成功，已分享網址');
+      return publicUrl;
+    } catch(e) {
+      setStatus('雲端上傳失敗：' + (e.message || e));
+      return null;
+    }
+  }
+
+  async function loadModelFromUrl(id, name, url){
+    if (sceneObjects.some(o => o.id === id)) return;
+    try {
+      setStatus('下載雲端模型… ' + name);
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const text = await res.text();
+      addObjFromRemote(id, name, text);
+    } catch(e) {
+      setStatus('下載模型失敗：' + name);
+    }
+  }
+
   function addObjFromFile(file){
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       const text = reader.result;
+      const id = 'obj_' + Date.now() + '_' + Math.floor(Math.random()*1000);
       const mesh = buildMeshFromOBJText(text, file.name);
       scene.add(mesh);
-      sceneObjects.push({ id: 'obj_' + Date.now() + '_' + Math.floor(Math.random()*1000), name: file.name, mesh, text, keyframes: [] });
+      const obj = { id, name: file.name, mesh, text, keyframes: [] };
+      sceneObjects.push(obj);
       selectObject(mesh);
       refreshObjList();
       setStatus('已匯入 ' + file.name);
+
+      const doPeer = document.getElementById('syncPeerModel')?.checked;
+      const doCloud = document.getElementById('syncCloudModel')?.checked;
+      if (doPeer) sendModelViaPeer(obj);
+      if (doCloud) await uploadModelToSupabase(obj);
     };
     reader.onerror = () => setStatus('讀取檔案失敗：' + file.name);
     reader.readAsText(file);
   }
+
+  // 雲端設定 UI
+  (function initCloudUI(){
+    const cb = document.getElementById('syncCloudModel');
+    const box = document.getElementById('cloudConfig');
+    const btn = document.getElementById('btnSaveCloudCfg');
+    if (!cb || !box) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem('olinekey_cloud') || 'null');
+      if (saved) {
+        if (document.getElementById('sbUrl')) document.getElementById('sbUrl').value = saved.url || '';
+        if (document.getElementById('sbKey')) document.getElementById('sbKey').value = saved.key || '';
+        if (document.getElementById('sbBucket')) document.getElementById('sbBucket').value = saved.bucket || 'olinekey-models';
+        if (saved.url && saved.key) { cb.checked = true; box.style.display = 'block'; }
+      }
+    } catch(e) {}
+    cb.addEventListener('change', () => { box.style.display = cb.checked ? 'block' : 'none'; });
+    if (btn) btn.addEventListener('click', () => {
+      const cfg = {
+        url: (document.getElementById('sbUrl').value || '').trim(),
+        key: (document.getElementById('sbKey').value || '').trim(),
+        bucket: (document.getElementById('sbBucket').value || 'olinekey-models').trim()
+      };
+      localStorage.setItem('olinekey_cloud', JSON.stringify(cfg));
+      setStatus('雲端設定已儲存在本機');
+    });
+  })();
 
   const dropzone = document.getElementById('dropzone');
   const fileInput = document.getElementById('fileInput');
@@ -1205,6 +1347,67 @@
         if (peerUserMap[k].author === msg.author) delete peerUserMap[k];
       });
       renderCollaborators();
+      return;
+    }
+
+    // ---- 模型同步：PeerJS 分塊 ----
+    if (msg.type === 'model-meta') {
+      pendingModelChunks[msg.transferId] = {
+        id: msg.id, name: msg.name, total: msg.total || 1, chunks: [], received: 0
+      };
+      setStatus((msg.author || '遠端') + ' 正在傳送模型：' + msg.name);
+      if (isHost) {
+        peerConnections.forEach(conn => {
+          if (conn.open && conn.peer !== fromPeerId) {
+            try { conn.send(JSON.stringify(msg)); } catch(e) {}
+          }
+        });
+      }
+      return;
+    }
+    if (msg.type === 'model-chunk') {
+      const p = pendingModelChunks[msg.transferId];
+      if (!p) return;
+      p.chunks[msg.index] = msg.chunk;
+      p.received++;
+      if (isHost) {
+        peerConnections.forEach(conn => {
+          if (conn.open && conn.peer !== fromPeerId) {
+            try { conn.send(JSON.stringify(msg)); } catch(e) {}
+          }
+        });
+      }
+      return;
+    }
+    if (msg.type === 'model-done') {
+      const p = pendingModelChunks[msg.transferId];
+      if (p) {
+        const text = p.chunks.join('');
+        if (text && p.received >= p.total) {
+          addObjFromRemote(p.id, p.name, text);
+        }
+        delete pendingModelChunks[msg.transferId];
+      }
+      if (isHost) {
+        peerConnections.forEach(conn => {
+          if (conn.open && conn.peer !== fromPeerId) {
+            try { conn.send(JSON.stringify(msg)); } catch(e) {}
+          }
+        });
+      }
+      return;
+    }
+    // ---- 模型同步：雲端網址 ----
+    if (msg.type === 'model-url') {
+      if (msg.url && msg.name) loadModelFromUrl(msg.id, msg.name, msg.url);
+      if (isHost) {
+        peerConnections.forEach(conn => {
+          if (conn.open && conn.peer !== fromPeerId) {
+            try { conn.send(JSON.stringify(msg)); } catch(e) {}
+          }
+        });
+      }
+      return;
     }
     } catch(e) {}
   }
