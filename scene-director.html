@@ -1,0 +1,1581 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OlineKey</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23FF5809'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Arial,Helvetica,sans-serif' font-size='16' font-weight='700' fill='%23ffffff'%3EK%3C/text%3E%3C/svg%3E" />
+<style>
+  :root{
+    --bg: #D0D0D0;
+    --panel: #ffffff;
+    --panel-2: #f5f6f8;
+    --line: #d9dde3;
+    --text: #242a31;
+    --text-dim: #65707c;
+    --text-faint: #89929c;
+    --accent: #FF5809;
+    --accent-dim: #ffb28d;
+    --danger: #b45f54;
+    --mono: "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
+    --sans: -apple-system, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  }
+  *{ box-sizing: border-box; }
+  html,body{ height:100%; margin:0; background:var(--bg); color:var(--text); font-family:var(--sans); overflow:hidden; }
+  #app{ display:flex; flex-direction:column; height:100vh; min-width:920px; }
+
+  /* ---------- top bar ---------- */
+  #topbar{
+    height:52px; flex:0 0 52px; display:flex; align-items:center; gap:16px;
+    padding:0 16px; border-bottom:1px solid var(--line); background:var(--panel);
+  }
+  #brand{ font-weight:700; letter-spacing:.14em; font-size:12px; color:var(--text-dim); white-space:nowrap; }
+  #brand b{ color:var(--text); }
+  #timecode{
+    font-family:var(--mono); font-size:20px; letter-spacing:.05em; color:var(--accent);
+    padding:2px 10px; border:1px solid var(--line); border-radius:3px; background:var(--bg);
+  }
+  #projectrow{ display:flex; align-items:center; gap:6px; margin-left:auto; }
+  #projectrow label{ font-size:11px; color:var(--text-faint); }
+  #projectId{ width:120px; }
+  #collab{ display:flex; align-items:center; gap:7px; padding-left:12px; border-left:1px solid var(--line); }
+  #collabLabel, #syncState{ font-size:11px; color:var(--text-faint); }
+  #collabUsers{ display:flex; align-items:center; gap:4px; }
+  .collab-avatar{ width:22px; height:22px; border-radius:50%; display:grid; place-items:center; color:#fff; font-size:10px; font-weight:700; border:2px solid #fff; margin-left:-4px; }
+
+  input[type=text], input[type=number]{
+    background:var(--bg); border:1px solid var(--line); color:var(--text);
+    padding:5px 7px; font-size:12px; border-radius:3px; font-family:var(--sans);
+  }
+  input[type=number]{ font-family:var(--mono); width:72px; }
+  input:focus{ outline:1px solid var(--accent); }
+
+  button{
+    background:var(--panel-2); border:1px solid var(--line); color:var(--text);
+    padding:6px 12px; font-size:12px; border-radius:3px; cursor:pointer; font-family:var(--sans);
+  }
+  button:hover{ border-color:var(--accent-dim); }
+  button.primary{ background:var(--accent); border-color:var(--accent); color:#1a1408; font-weight:600; }
+  button.primary:hover{ opacity:.9; }
+  button.ghost{ background:transparent; }
+  button:disabled{ opacity:.35; cursor:default; }
+
+  /* ---------- main layout ---------- */
+  #main{ flex:1; display:flex; min-height:0; }
+  #viewport{ flex:1; position:relative; background:#050505; }
+  #canvas{ width:100%; height:100%; display:block; cursor:grab; }
+  #viewport.panning #canvas, #viewport.dragging #canvas{ cursor:grabbing; }
+  #transformhint{ position:absolute; right:16px; bottom:16px; z-index:3; font:11px var(--mono); color:var(--text-dim); pointer-events:none; text-align:right; line-height:1.6; }
+
+  #viewhint{
+    position:absolute; left:16px; bottom:16px; font-size:11px; color:var(--text-faint);
+    line-height:1.6; pointer-events:none; max-width:280px;
+  }
+  #viewmode{
+    position:absolute; top:14px; left:16px; display:flex; gap:6px; z-index:2;
+  }
+  #viewmode button.active{ background:var(--accent); border-color:var(--accent); color:#1a1408; }
+
+  #empty-state{
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    flex-direction:column; gap:10px; color:var(--text-faint); pointer-events:none;
+  }
+  #empty-state b{ color:var(--text-dim); font-weight:600; }
+
+  /* ---------- sidebar ---------- */
+  #sidebar{ width:320px; flex:0 0 320px; border-left:1px solid var(--line); background:var(--panel); display:flex; flex-direction:column; min-height:0; }
+  #tabs{ display:flex; border-bottom:1px solid var(--line); flex:0 0 auto; }
+  #tabs button{ flex:1; border-radius:0; background:transparent; border:none; border-bottom:2px solid transparent; padding:11px 4px; color:var(--text-dim); font-size:12px; }
+  #tabs button.active{ color:var(--text); border-bottom-color:var(--accent); }
+  .tabpanel{ display:none; flex:1; overflow-y:auto; padding:16px; }
+  .tabpanel.active{ display:block; }
+
+  .field{ margin-bottom:14px; }
+  .field label{ display:block; font-size:11px; color:var(--text-faint); margin-bottom:5px; letter-spacing:.03em; }
+  .row3{ display:flex; gap:6px; }
+  .row3 input{ width:100%; }
+  .fieldgroup-title{ font-size:11px; color:var(--accent); text-transform:uppercase; letter-spacing:.08em; margin:20px 0 10px; padding-top:14px; border-top:1px solid var(--line); }
+  .fieldgroup-title:first-child{ margin-top:0; padding-top:0; border-top:none; }
+  .hint{ font-size:11px; color:var(--text-faint); line-height:1.6; margin-top:4px; }
+  .presetrow{ display:flex; gap:5px; flex-wrap:wrap; margin-top:6px; }
+  .presetrow button{ padding:4px 8px; font-family:var(--mono); }
+
+  #objlist{ list-style:none; margin:0; padding:0; }
+  #objlist li{ display:flex; align-items:center; gap:8px; padding:7px 0; border-bottom:1px solid var(--line); font-size:12px; }
+  #objlist li .name{ flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #objlist li button{ padding:2px 7px; font-size:11px; }
+
+  #dropzone{
+    border:1px dashed var(--line); border-radius:4px; padding:22px 12px; text-align:center;
+    color:var(--text-faint); font-size:12px; margin-bottom:16px; cursor:pointer;
+  }
+  #dropzone:hover{ border-color:var(--accent-dim); color:var(--text-dim); }
+  #dropzone b{ color:var(--text); display:block; margin-bottom:4px; font-size:13px; }
+
+  .versionitem, .commentitem{ border-bottom:1px solid var(--line); padding:10px 0; font-size:12px; }
+  .versionitem .meta, .commentitem .meta{ color:var(--text-faint); font-size:11px; margin-bottom:4px; }
+  .versionitem .note, .commentitem .text{ color:var(--text); margin-bottom:6px; line-height:1.5; }
+  .versionitem .actions{ display:flex; gap:6px; }
+  .commentitem .jump{ font-family:var(--mono); color:var(--accent); cursor:pointer; }
+  .empty-list{ color:var(--text-faint); font-size:12px; padding:10px 0; }
+  textarea{
+    width:100%; background:var(--bg); border:1px solid var(--line); color:var(--text);
+    padding:7px; font-size:12px; border-radius:3px; font-family:var(--sans); resize:vertical; min-height:52px;
+  }
+  #status{ font-size:11px; color:var(--text-faint); margin-top:8px; min-height:14px; }
+
+  /* ---------- timeline ---------- */
+  #timeline{
+    flex:0 0 210px; border-top:1px solid var(--line); background:var(--panel); padding:10px 16px;
+    display:flex; flex-direction:column; gap:8px;
+  }
+  #transport{ display:flex; align-items:center; gap:8px; }
+  #transport .sep{ width:1px; height:18px; background:var(--line); margin:0 4px; }
+  #transport label{ font-size:11px; color:var(--text-faint); }
+  #frameLabel{ font-family:var(--mono); font-size:12px; color:var(--text-dim); width:64px; }
+
+  #track, .object-track{ position:relative; height:30px; background:var(--bg); border:1px solid var(--line); border-radius:3px; }
+  #objectTracks{ display:flex; flex-direction:column; gap:5px; overflow-y:auto; max-height:112px; padding-right:2px; }
+  .trackrow{ display:grid; grid-template-columns:108px 1fr; align-items:center; gap:8px; min-height:30px; }
+  .tracklabel{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-dim); font:11px var(--mono); }
+  #scrubber{
+    -webkit-appearance:none; appearance:none; width:100%; height:30px; margin:0; background:transparent; position:relative; z-index:3; cursor:pointer;
+  }
+  #scrubber::-webkit-slider-thumb{
+    -webkit-appearance:none; width:2px; height:30px; background:var(--accent); border-radius:0; cursor:ew-resize;
+  }
+  #scrubber::-webkit-slider-runnable-track{ height:30px; background:transparent; }
+  #scrubber::-moz-range-thumb{ width:2px; height:30px; background:var(--accent); border:none; }
+  #scrubber::-moz-range-track{ height:30px; background:transparent; }
+
+  .kfmark{
+    position:absolute; top:0; width:12px; height:30px; margin-left:-6px; z-index:5; cursor:ew-resize;
+  }
+  .kfmark::after{
+    content:''; position:absolute; left:50%; top:8px; width:8px; height:8px; transform:translateX(-50%) rotate(45deg);
+    background:var(--accent); border:1px solid #17130c;
+  }
+  .kfmark.current::after{ background:#fff; }
+  .kfmark.active::after{ outline:2px solid #fff; outline-offset:2px; }
+
+  ::-webkit-scrollbar{ width:8px; height:8px; }
+  ::-webkit-scrollbar-thumb{ background:var(--line); border-radius:4px; }
+  ::-webkit-scrollbar-track{ background:transparent; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div id="topbar">
+    <div id="brand">OLINEKEY <b>／ 白模動畫共編</b></div>
+    <div id="timecode">00:00:00:00</div>
+    <div id="collab"><span id="collabLabel">即時共編 (PeerJS)</span><div id="collabUsers"></div><span id="syncState">啟動中</span></div>
+    <div id="projectrow">
+      <label>專案代碼</label>
+      <input type="text" id="projectId" value="demo" />
+      <button id="btnAuthorPick" title="設定你的名字">訪客</button>
+    </div>
+  </div>
+
+  <div id="main">
+    <div id="viewport">
+      <canvas id="canvas"></canvas>
+      <div id="transformhint">點選模型後：G/W 移動　R 旋轉　S 縮放　Esc 取消<br>點攝影機錐體可選取（橘色）　·　Key：Ctrl+C 複製 / Ctrl+V 貼上</div>
+      <div id="viewmode">
+        <button id="modeOrbit" class="active">自由視角</button>
+        <button id="modePreview">攝影機預覽</button>
+      </div>
+      <div id="empty-state"><b>尚未匯入模型</b>從右側「匯入」上傳 .obj 白模開始</div>
+      <div id="viewhint">左鍵拖曳：旋轉視角　·　滾輪：縮放　·　右鍵拖曳：平移　·　攝影機錐形框 = 目前動畫攝影機</div>
+    </div>
+
+    <div id="sidebar">
+      <div id="tabs">
+        <button class="tabbtn active" data-tab="import">匯入</button>
+        <button class="tabbtn" data-tab="camera">攝影機</button>
+        <button class="tabbtn" data-tab="versions">版本</button>
+        <button class="tabbtn" data-tab="comments">留言</button>
+      </div>
+
+      <div class="tabpanel active" data-tab="import">
+        <div id="dropzone"><b>上傳 .OBJ 白模</b>點擊選擇檔案（僅幾何，不含材質貼圖）</div>
+        <input type="file" id="fileInput" accept=".obj" style="display:none" />
+        <div class="fieldgroup-title">場景物件</div>
+        <ul id="objlist"></ul>
+        <div class="hint">模型檔僅保存在你目前的瀏覽器分頁中，儲存版本時只會同步攝影機與動畫資料，不會同步模型檔本身（除非檔案夠小，見「版本」分頁說明）。</div>
+      </div>
+
+      <div class="tabpanel" data-tab="camera">
+        <div class="fieldgroup-title">位置 Position</div>
+        <div class="row3">
+          <div class="field"><label>X</label><input type="number" id="camX" step="0.1" value="0"></div>
+          <div class="field"><label>Y</label><input type="number" id="camY" step="0.1" value="1.6"></div>
+          <div class="field"><label>Z</label><input type="number" id="camZ" step="0.1" value="6"></div>
+        </div>
+        <div class="fieldgroup-title">注視點 Look At</div>
+        <div class="row3">
+          <div class="field"><label>X</label><input type="number" id="tgtX" step="0.1" value="0"></div>
+          <div class="field"><label>Y</label><input type="number" id="tgtY" step="0.1" value="1"></div>
+          <div class="field"><label>Z</label><input type="number" id="tgtZ" step="0.1" value="0"></div>
+        </div>
+        <div class="fieldgroup-title">焦距 Focal Length (mm)</div>
+        <div class="field"><input type="number" id="focalLength" step="1" value="35" style="width:100%"></div>
+        <div class="presetrow">
+          <button data-f="24">24mm</button><button data-f="35">35mm</button>
+          <button data-f="50">50mm</button><button data-f="85">85mm</button><button data-f="135">135mm</button>
+        </div>
+        <div class="hint" id="fovReadout">FOV ≈ —</div>
+
+        <div class="fieldgroup-title">關鍵影格</div>
+        <button class="primary" id="btnAddKey" style="width:100%">在目前影格新增 / 更新關鍵影格</button>
+        <button class="ghost" id="btnDelKey" style="width:100%; margin-top:6px;" disabled>刪除此影格的關鍵影格</button>
+        <div class="hint">新增後，時間軸上會出現標記。拖動下方時間軸播放頭，兩個關鍵影格之間會自動內插。</div>
+      </div>
+
+      <div class="tabpanel" data-tab="versions">
+        <div class="fieldgroup-title">儲存目前版本</div>
+        <div class="field"><textarea id="versionNote" placeholder="這版改了什麼？（選填）"></textarea></div>
+        <button class="primary" id="btnSaveVersion" style="width:100%">儲存版本到「demo」專案</button>
+        <div class="hint">即時共編：相同「專案代碼」的人會透過 PeerJS（P2P）自動同步攝影機、關鍵影格與模型位置。第一個進入的人成為 Host。版本功能仍可手動存檔分享。模型檔本身建議各自匯入相同 .obj（大檔不會即時傳）。</div>
+        <div class="fieldgroup-title">版本紀錄</div>
+        <div id="versionList"><div class="empty-list">尚無版本，或尚未載入。</div></div>
+        <button class="ghost" id="btnRefreshVersions" style="width:100%; margin-top:8px;">重新整理版本列表</button>
+        <div id="status"></div>
+      </div>
+
+      <div class="tabpanel" data-tab="comments">
+        <div class="fieldgroup-title">在目前影格留言</div>
+        <div class="field"><textarea id="commentText" placeholder="針對目前這個影格的意見……"></textarea></div>
+        <button class="primary" id="btnAddComment" style="width:100%">送出留言（於影格 <span id="commentFrameLabel">0</span>）</button>
+        <div class="fieldgroup-title">留言紀錄</div>
+        <div id="commentList"><div class="empty-list">尚無留言，或尚未載入。</div></div>
+        <button class="ghost" id="btnRefreshComments" style="width:100%; margin-top:8px;">重新整理留言</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="timeline">
+    <div id="transport">
+      <button id="btnPlay">▶ 播放</button>
+      <span class="sep"></span>
+      <label>影格</label><span id="frameLabel">0 / 120</span>
+      <span class="sep"></span>
+      <label>FPS</label><input type="number" id="fpsInput" value="24" min="1" max="60" style="width:50px">
+      <label>總長度</label><input type="number" id="totalFramesInput" value="120" min="1" max="2000" style="width:60px">
+      <span class="sep"></span>
+      <label><input type="checkbox" id="loopCheck" checked style="width:auto"> 循環播放</label>
+    </div>
+    <div class="trackrow">
+      <span class="tracklabel">CAMERA</span>
+      <div id="track">
+        <input type="range" id="scrubber" min="0" max="120" value="0" step="1">
+      </div>
+    </div>
+    <div id="objectTracks"></div>
+  </div>
+
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/TransformControls.js"></script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+(function(){
+  "use strict";
+
+  /* ============ THREE SCENE SETUP ============ */
+  const canvas = document.getElementById('canvas');
+  const viewport = document.getElementById('viewport');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:false });
+  renderer.setClearColor(0x0c0c0b, 1);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0x0c0c0b, 18, 60);
+
+  const grid = new THREE.GridHelper(40, 40, 0x3a362e, 0x22201b);
+  scene.add(grid);
+
+  const ambient = new THREE.AmbientLight(0xffffff, 0.55);
+  scene.add(ambient);
+  const key = new THREE.DirectionalLight(0xfff4e0, 0.9);
+  key.position.set(5, 8, 4);
+  scene.add(key);
+  const fill = new THREE.DirectionalLight(0x8fa8c9, 0.35);
+  fill.position.set(-6, 3, -4);
+  scene.add(fill);
+
+  /* ---- orbit (navigation) camera ---- */
+  const orbitCamera = new THREE.PerspectiveCamera(50, 1, 0.05, 500);
+  const orbit = {
+    target: new THREE.Vector3(0, 1, 0),
+    radius: 9, theta: Math.PI * 0.22, phi: Math.PI * 0.36,
+    minPhi: 0.08, maxPhi: Math.PI - 0.08,
+    dragging:false, panning:false, px:0, py:0,
+    update(){
+      const x = this.target.x + this.radius * Math.sin(this.phi) * Math.sin(this.theta);
+      const y = this.target.y + this.radius * Math.cos(this.phi);
+      const z = this.target.z + this.radius * Math.sin(this.phi) * Math.cos(this.theta);
+      orbitCamera.position.set(x, y, z);
+      orbitCamera.lookAt(this.target);
+    }
+  };
+  orbit.update();
+
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('mousedown', e => {
+    // Let the gizmo own its drag. Clicking a scene item selects it instead of orbiting.
+    if (transformControls.dragging) return;
+    if (e.button === 0 && pickObject(e)) return;
+    if (e.button === 0) orbit.dragging = true;
+    if (e.button === 2) orbit.panning = true;
+    orbit.px = e.clientX; orbit.py = e.clientY;
+    viewport.classList.toggle('dragging', orbit.dragging);
+    viewport.classList.toggle('panning', orbit.panning);
+  });
+  window.addEventListener('mouseup', () => {
+    orbit.dragging = false; orbit.panning = false;
+    viewport.classList.remove('dragging', 'panning');
+  });
+  window.addEventListener('mousemove', e => {
+    if (transformControls.dragging) return;
+    const dx = e.clientX - orbit.px, dy = e.clientY - orbit.py;
+    orbit.px = e.clientX; orbit.py = e.clientY;
+    if (orbit.dragging) {
+      orbit.theta -= dx * 0.007;
+      orbit.phi -= dy * 0.007;
+      orbit.phi = Math.max(orbit.minPhi, Math.min(orbit.maxPhi, orbit.phi));
+      orbit.update();
+    } else if (orbit.panning) {
+      const camDir = new THREE.Vector3(); orbitCamera.getWorldDirection(camDir);
+      const right = new THREE.Vector3().crossVectors(camDir, orbitCamera.up).normalize();
+      const up = new THREE.Vector3().crossVectors(right, camDir).normalize();
+      const speed = orbit.radius * 0.0016;
+      orbit.target.addScaledVector(right, -dx * speed);
+      orbit.target.addScaledVector(up, dy * speed);
+      orbit.update();
+    }
+  });
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    orbit.radius *= (1 + e.deltaY * 0.001);
+    orbit.radius = Math.max(0.4, Math.min(300, orbit.radius));
+    orbit.update();
+  }, { passive:false });
+
+  /* ---- animated director's camera ---- */
+  const previewCamera = new THREE.PerspectiveCamera(50, 1, 0.05, 500);
+  const camState = {
+    position: new THREE.Vector3(0, 1.6, 6),
+    target: new THREE.Vector3(0, 1, 0),
+    rotation: new THREE.Euler(),
+    focalLength: 35
+  };
+  const SENSOR_HEIGHT_MM = 24; // full-frame vertical
+  function focalToFov(f){ return 2 * Math.atan(SENSOR_HEIGHT_MM / (2 * f)) * (180/Math.PI); }
+  function applyCamState(){
+    previewCamera.position.copy(camState.position);
+    previewCamera.rotation.copy(camState.rotation);
+    const forward = new THREE.Vector3();
+    previewCamera.getWorldDirection(forward);
+    camState.target.copy(camState.position).addScaledVector(forward, 10);
+    previewCamera.fov = focalToFov(camState.focalLength);
+    previewCamera.updateProjectionMatrix();
+    cameraHelper.update();
+  }
+  const cameraHelper = new THREE.CameraHelper(previewCamera);
+  scene.add(cameraHelper);
+  const CAMERA_HELPER_COLOR_DEFAULT = 0xffffff;
+  const CAMERA_HELPER_COLOR_SELECTED = 0xFF5809;
+  function setCameraHelperSelected(selected){
+    try {
+      if (cameraHelper.material) {
+        if (Array.isArray(cameraHelper.material)) {
+          cameraHelper.material.forEach(m => { if (m && m.color) m.color.setHex(selected ? CAMERA_HELPER_COLOR_SELECTED : CAMERA_HELPER_COLOR_DEFAULT); });
+        } else if (cameraHelper.material.color) {
+          cameraHelper.material.color.setHex(selected ? CAMERA_HELPER_COLOR_SELECTED : CAMERA_HELPER_COLOR_DEFAULT);
+        }
+      }
+      // r128 CameraHelper 也可能用 line 子物件
+      cameraHelper.traverse(obj => {
+        if (obj.material && obj.material.color) {
+          obj.material.color.setHex(selected ? CAMERA_HELPER_COLOR_SELECTED : CAMERA_HELPER_COLOR_DEFAULT);
+        }
+      });
+    } catch(e) {}
+  }
+  // Preserve the initial framing once, then keep the camera's own rotation free.
+  previewCamera.position.copy(camState.position);
+  previewCamera.lookAt(camState.target);
+  camState.rotation.copy(previewCamera.rotation);
+  applyCamState();
+
+  /* ---- Blender-style transform gizmo ---- */
+  const transformControls = new THREE.TransformControls(orbitCamera, canvas);
+  transformControls.setSpace('world');
+  transformControls.setSize(0.8);
+  scene.add(transformControls);
+  let selectedObject = null;
+  transformControls.addEventListener('dragging-changed', e => {
+    orbit.dragging = false;
+    orbit.panning = false;
+    viewport.classList.toggle('dragging', !!e.value);
+    // localDragging is declared later in collab section; we set a flag via window for early access
+    window.__sdLocalDragging = !!e.value;
+  });
+  transformControls.addEventListener('mouseDown', () => {
+    if (selectedObject) pushUndo();
+  });
+  transformControls.addEventListener('objectChange', () => {
+    if (selectedObject === previewCamera) {
+      camState.position.copy(previewCamera.position);
+      camState.rotation.copy(previewCamera.rotation);
+      if (transformControls.mode === 'scale') {
+      const scale = (previewCamera.scale.x + previewCamera.scale.y + previewCamera.scale.z) / 3;
+      camState.focalLength = Math.max(8, Math.min(300, camState.focalLength * scale));
+      previewCamera.scale.set(1, 1, 1);
+      }
+      const direction = new THREE.Vector3();
+      previewCamera.getWorldDirection(direction);
+      camState.target.copy(camState.position).addScaledVector(direction, 10);
+      applyCamState();
+      syncInputsFromState();
+    }
+  });
+
+  /* ============ OBJ PARSER (minimal, no external deps) ============ */
+  function parseOBJ(text){
+    const positions = [], normals = [];
+    const outPos = [], outNorm = [];
+    const lines = text.split('\n');
+    for (let i=0;i<lines.length;i++){
+      const l = lines[i].trim();
+      if (l.charCodeAt(0) === 35) continue; // '#'
+      if (l.startsWith('v ')) {
+        const p = l.slice(2).trim().split(/\s+/).map(Number);
+        positions.push(p);
+      } else if (l.startsWith('vn ')) {
+        const n = l.slice(3).trim().split(/\s+/).map(Number);
+        normals.push(n);
+      } else if (l.startsWith('f ')) {
+        const parts = l.slice(2).trim().split(/\s+/);
+        const verts = parts.map(part => {
+          const idx = part.split('/');
+          const vi = parseInt(idx[0], 10);
+          const ni = idx[2] ? parseInt(idx[2], 10) : null;
+          return {
+            v: vi > 0 ? vi - 1 : positions.length + vi,
+            n: (ni !== null && !isNaN(ni)) ? (ni > 0 ? ni - 1 : normals.length + ni) : null
+          };
+        });
+        for (let k=1; k<verts.length-1; k++){
+          const tri = [verts[0], verts[k], verts[k+1]];
+          for (const t of tri){
+            const p = positions[t.v];
+            if (!p) continue;
+            outPos.push(p[0], p[1], p[2]);
+            if (t.n !== null && normals[t.n]) {
+              const n = normals[t.n];
+              outNorm.push(n[0], n[1], n[2]);
+            }
+          }
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(outPos, 3));
+    if (outNorm.length === outPos.length && outPos.length > 0) {
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(outNorm, 3));
+    } else {
+      geo.computeVertexNormals();
+    }
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+    return geo;
+  }
+
+  function buildMeshFromOBJText(text, name){
+    const geo = parseOBJ(text);
+    const mat = new THREE.MeshStandardMaterial({ color: 0xd7d2c4, roughness: 0.92, metalness: 0.0 });
+    const mesh = new THREE.Mesh(geo, mat);
+    // center on ground: shift so bbox center.xz = 0, bottom = 0
+    const box = geo.boundingBox;
+    if (box) {
+      const cx = (box.min.x + box.max.x) / 2;
+      const cz = (box.min.z + box.max.z) / 2;
+      mesh.position.set(-cx, -box.min.y, -cz);
+    }
+    mesh.name = name;
+    return mesh;
+  }
+
+  /* ============ scene object list ============ */
+  const sceneObjects = []; // {id, name, mesh, text}
+  const objListEl = document.getElementById('objlist');
+  const emptyState = document.getElementById('empty-state');
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+
+  function selectObject(object){
+    selectedObject = object || null;
+    const isCam = selectedObject === previewCamera;
+    setCameraHelperSelected(isCam);
+    // 攝影機只用右側面板控制，不掛 Transform Gizmo
+    if (selectedObject && !isCam) {
+      transformControls.attach(selectedObject);
+    } else {
+      transformControls.detach();
+    }
+    // 提示目前選取狀態
+    const hint = document.getElementById('transformhint');
+    if (hint) {
+      if (isCam) {
+        hint.innerHTML = '<b style="color:#FF5809">已選取：攝影機</b><br>請用右側面板調整位置／注視點／焦距　·　Esc 取消選取';
+        // 自動切到攝影機分頁
+        const camTab = document.querySelector('.tabbtn[data-tab="camera"]');
+        if (camTab) camTab.click();
+      } else if (selectedObject) {
+        hint.innerHTML = '<b style="color:#FF5809">已選取：' + (selectedObject.name || '模型') + '</b><br>G/W 移動　R 旋轉　S 縮放　Esc 取消　·　Key：Ctrl+C / Ctrl+V';
+      } else {
+        hint.innerHTML = '點選模型後：G/W 移動　R 旋轉　S 縮放　Esc 取消<br>點攝影機錐體可選取（橘色）　·　Key：Ctrl+C 複製 / Ctrl+V 貼上';
+      }
+    }
+  }
+  function pickObject(event){
+    const rect = canvas.getBoundingClientRect();
+    pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer, viewMode === 'preview' ? previewCamera : orbitCamera);
+    const candidates = sceneObjects.filter(o => o.mesh.visible).map(o => o.mesh);
+    const hits = raycaster.intersectObjects(candidates, true);
+    if (hits.length) { activeKey = null; selectObject(hits[0].object); return true; }
+    // 點到攝影機輔助線時只標記選取（不顯示 gizmo），方便新增 key
+    const helperHits = raycaster.intersectObject(cameraHelper, true);
+    if (helperHits.length) { activeKey = null; selectObject(previewCamera); return true; }
+    return false;
+  }
+
+  function refreshObjList(){
+    objListEl.innerHTML = '';
+    for (const o of sceneObjects){
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="name">${o.name}</span>`;
+      const toggle = document.createElement('button');
+      toggle.textContent = o.mesh.visible ? '隱藏' : '顯示';
+      toggle.onclick = () => { o.mesh.visible = !o.mesh.visible; toggle.textContent = o.mesh.visible ? '隱藏' : '顯示'; };
+      const del = document.createElement('button');
+      del.textContent = '刪除';
+      del.onclick = () => {
+        if (selectedObject === o.mesh) selectObject(null);
+        scene.remove(o.mesh);
+        const idx = sceneObjects.indexOf(o);
+        if (idx >= 0) sceneObjects.splice(idx, 1);
+        refreshObjList();
+      };
+      li.appendChild(toggle); li.appendChild(del);
+      objListEl.appendChild(li);
+    }
+    emptyState.style.display = sceneObjects.length ? 'none' : 'flex';
+    renderKeyMarks();
+  }
+
+  function addObjFromFile(file){
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = reader.result;
+      const mesh = buildMeshFromOBJText(text, file.name);
+      scene.add(mesh);
+      sceneObjects.push({ id: 'obj_' + Date.now() + '_' + Math.floor(Math.random()*1000), name: file.name, mesh, text, keyframes: [] });
+      selectObject(mesh);
+      refreshObjList();
+      setStatus('已匯入 ' + file.name);
+    };
+    reader.onerror = () => setStatus('讀取檔案失敗：' + file.name);
+    reader.readAsText(file);
+  }
+
+  const dropzone = document.getElementById('dropzone');
+  const fileInput = document.getElementById('fileInput');
+  dropzone.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', e => {
+    for (const f of e.target.files) addObjFromFile(f);
+    fileInput.value = '';
+  });
+  dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.style.borderColor = 'var(--accent)'; });
+  dropzone.addEventListener('dragleave', () => { dropzone.style.borderColor = ''; });
+  dropzone.addEventListener('drop', e => {
+    e.preventDefault(); dropzone.style.borderColor = '';
+    for (const f of e.dataTransfer.files) if (f.name.toLowerCase().endsWith('.obj')) addObjFromFile(f);
+  });
+
+  /* ============ tabs ============ */
+  document.querySelectorAll('.tabbtn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tabbtn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tabpanel').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.querySelector(`.tabpanel[data-tab="${btn.dataset.tab}"]`).classList.add('active');
+    });
+  });
+
+  /* ============ camera panel wiring ============ */
+  const camX = document.getElementById('camX'), camY = document.getElementById('camY'), camZ = document.getElementById('camZ');
+  const tgtX = document.getElementById('tgtX'), tgtY = document.getElementById('tgtY'), tgtZ = document.getElementById('tgtZ');
+  const focalInput = document.getElementById('focalLength');
+  const fovReadout = document.getElementById('fovReadout');
+
+  function syncInputsFromState(){
+    camX.value = camState.position.x.toFixed(2);
+    camY.value = camState.position.y.toFixed(2);
+    camZ.value = camState.position.z.toFixed(2);
+    tgtX.value = camState.target.x.toFixed(2);
+    tgtY.value = camState.target.y.toFixed(2);
+    tgtZ.value = camState.target.z.toFixed(2);
+    focalInput.value = camState.focalLength;
+    fovReadout.textContent = 'FOV ≈ ' + focalToFov(camState.focalLength).toFixed(1) + '°（垂直，以 24mm 片幅高度換算）';
+  }
+  function syncStateFromInputs(aimAtTarget){
+    camState.position.set(parseFloat(camX.value)||0, parseFloat(camY.value)||0, parseFloat(camZ.value)||0);
+    camState.target.set(parseFloat(tgtX.value)||0, parseFloat(tgtY.value)||0, parseFloat(tgtZ.value)||0);
+    // Editing Look At explicitly aims the camera once; Position/Focal edits preserve free rotation.
+    if (aimAtTarget) {
+      previewCamera.position.copy(camState.position);
+      previewCamera.lookAt(camState.target);
+      camState.rotation.copy(previewCamera.rotation);
+    }
+    camState.focalLength = Math.max(8, Math.min(300, parseFloat(focalInput.value) || 35));
+    applyCamState();
+    fovReadout.textContent = 'FOV ≈ ' + focalToFov(camState.focalLength).toFixed(1) + '°（垂直，以 24mm 片幅高度換算）';
+  }
+  [camX,camY,camZ,focalInput].forEach(inp => inp.addEventListener('input', () => syncStateFromInputs(false)));
+  [tgtX,tgtY,tgtZ].forEach(inp => inp.addEventListener('input', () => syncStateFromInputs(true)));
+  document.querySelectorAll('.presetrow button').forEach(b => {
+    b.addEventListener('click', () => { focalInput.value = b.dataset.f; syncStateFromInputs(false); });
+  });
+  syncInputsFromState();
+
+  /* ============ keyframes & timeline ============ */
+  let keyframes = []; // camera: {frame, position, rotation, focalLength}
+  let totalFrames = 120, fps = 24, currentFrame = 0, isPlaying = false, lastTick = 0, frameAccum = 0;
+  let activeKey = null;
+  let keyClipboard = null;
+  const undoStack = [], redoStack = [];
+  const MAX_UNDO = 100;
+
+  function cloneData(value){ return JSON.parse(JSON.stringify(value)); }
+  function captureUndoState(){
+    return {
+      camera: { position:camState.position.toArray(), rotation:[camState.rotation.x,camState.rotation.y,camState.rotation.z], focalLength:camState.focalLength },
+      keyframes: cloneData(keyframes),
+      objects: sceneObjects.map(o => ({ id:o.id, transform:copyTransform(o.mesh), keyframes:cloneData(o.keyframes || []) }))
+    };
+  }
+  function pushUndo(){
+    undoStack.push(captureUndoState());
+    if (undoStack.length > MAX_UNDO) undoStack.shift();
+    redoStack.length = 0;
+  }
+  function restoreUndoState(state){
+    keyframes = cloneData(state.keyframes);
+    camState.position.fromArray(state.camera.position);
+    camState.rotation.set(...state.camera.rotation);
+    camState.focalLength = state.camera.focalLength;
+    for (const saved of state.objects){
+      const object = sceneObjects.find(o => o.id === saved.id);
+      if (!object) continue;
+      applyObjectState(object.mesh, saved.transform);
+      object.keyframes = cloneData(saved.keyframes);
+    }
+    applyFrame(currentFrame);
+    // applyFrame evaluates animation; restore the exact pre-action pose afterwards.
+    camState.position.fromArray(state.camera.position);
+    camState.rotation.set(...state.camera.rotation);
+    camState.focalLength = state.camera.focalLength;
+    for (const saved of state.objects){
+      const object = sceneObjects.find(o => o.id === saved.id);
+      if (object) applyObjectState(object.mesh, saved.transform);
+    }
+    applyCamState(); syncInputsFromState(); renderKeyMarks();
+  }
+  function undo(){ if (!undoStack.length) return; redoStack.push(captureUndoState()); restoreUndoState(undoStack.pop()); }
+  function redo(){ if (!redoStack.length) return; undoStack.push(captureUndoState()); restoreUndoState(redoStack.pop()); }
+
+  const scrubber = document.getElementById('scrubber');
+  const frameLabel = document.getElementById('frameLabel');
+  const timecodeEl = document.getElementById('timecode');
+  const track = document.getElementById('track');
+  const objectTracks = document.getElementById('objectTracks');
+  const fpsInput = document.getElementById('fpsInput');
+  const totalFramesInput = document.getElementById('totalFramesInput');
+  const loopCheck = document.getElementById('loopCheck');
+  const btnPlay = document.getElementById('btnPlay');
+  const btnAddKey = document.getElementById('btnAddKey');
+  const btnDelKey = document.getElementById('btnDelKey');
+  const commentFrameLabel = document.getElementById('commentFrameLabel');
+
+  function fmtTimecode(frame){
+    const totalSec = frame / fps;
+    const h = Math.floor(totalSec/3600), m = Math.floor((totalSec%3600)/60), s = Math.floor(totalSec%60);
+    const f = Math.floor(frame % fps);
+    const pad = n => String(n).padStart(2,'0');
+    return `${pad(h)}:${pad(m)}:${pad(s)}:${pad(f)}`;
+  }
+
+  function sortKeyframes(){ keyframes.sort((a,b) => a.frame - b.frame); }
+
+  function copyTransform(object){
+    return {
+      position:{x:object.position.x,y:object.position.y,z:object.position.z},
+      rotation:{x:object.rotation.x,y:object.rotation.y,z:object.rotation.z},
+      scale:{x:object.scale.x,y:object.scale.y,z:object.scale.z}
+    };
+  }
+  function objectStateAtFrame(keys, frame){
+    if (!keys || !keys.length) return null;
+    keys.sort((a,b)=>a.frame-b.frame);
+    if (frame <= keys[0].frame) return keys[0];
+    if (frame >= keys[keys.length-1].frame) return keys[keys.length-1];
+    let a=keys[0], b=keys[keys.length-1];
+    for(let i=0;i<keys.length-1;i++) if(keys[i].frame<=frame && frame<=keys[i+1].frame){a=keys[i];b=keys[i+1];break;}
+    const t=(frame-a.frame)/Math.max(1,b.frame-a.frame), l=(x,y)=>x+(y-x)*t;
+    return { position:{x:l(a.position.x,b.position.x),y:l(a.position.y,b.position.y),z:l(a.position.z,b.position.z)}, rotation:{x:l(a.rotation.x,b.rotation.x),y:l(a.rotation.y,b.rotation.y),z:l(a.rotation.z,b.rotation.z)}, scale:{x:l(a.scale.x,b.scale.x),y:l(a.scale.y,b.scale.y),z:l(a.scale.z,b.scale.z)} };
+  }
+  function applyObjectState(object, state){
+    object.position.set(state.position.x,state.position.y,state.position.z);
+    object.rotation.set(state.rotation.x,state.rotation.y,state.rotation.z);
+    object.scale.set(state.scale.x,state.scale.y,state.scale.z);
+  }
+
+  function stateAtFrame(frame){
+    if (keyframes.length === 0) return null;
+    sortKeyframes();
+    if (frame <= keyframes[0].frame) return keyframes[0];
+    if (frame >= keyframes[keyframes.length-1].frame) return keyframes[keyframes.length-1];
+    let k0 = keyframes[0], k1 = keyframes[keyframes.length-1];
+    for (let i=0;i<keyframes.length-1;i++){
+      if (keyframes[i].frame <= frame && frame <= keyframes[i+1].frame){ k0 = keyframes[i]; k1 = keyframes[i+1]; break; }
+    }
+    const span = (k1.frame - k0.frame) || 1;
+    const t = (frame - k0.frame) / span;
+    const lerp = (a,b) => a + (b-a)*t;
+    return {
+      frame,
+      position: { x: lerp(k0.position.x,k1.position.x), y: lerp(k0.position.y,k1.position.y), z: lerp(k0.position.z,k1.position.z) },
+      rotation: k0.rotation && k1.rotation ? { x:lerp(k0.rotation.x,k1.rotation.x), y:lerp(k0.rotation.y,k1.rotation.y), z:lerp(k0.rotation.z,k1.rotation.z) } : null,
+      target: k0.target || null,
+      focalLength: lerp(k0.focalLength, k1.focalLength)
+    };
+  }
+
+  function applyFrame(frame, opts){
+    opts = opts || {};
+    currentFrame = Math.max(0, Math.min(totalFrames, frame));
+    const st = stateAtFrame(currentFrame);
+    if (st) {
+      camState.position.set(st.position.x, st.position.y, st.position.z);
+      if (st.rotation) camState.rotation.set(st.rotation.x, st.rotation.y, st.rotation.z);
+      else if (st.target) { previewCamera.position.copy(camState.position); previewCamera.lookAt(st.target.x,st.target.y,st.target.z); camState.rotation.copy(previewCamera.rotation); }
+      camState.focalLength = st.focalLength;
+      applyCamState();
+      if (!opts.fromInput) syncInputsFromState();
+    }
+    for (const o of sceneObjects) {
+      const objectState = objectStateAtFrame(o.keyframes, currentFrame);
+      if (objectState) applyObjectState(o.mesh, objectState);
+    }
+    scrubber.value = currentFrame;
+    frameLabel.textContent = Math.round(currentFrame) + ' / ' + totalFrames;
+    timecodeEl.textContent = fmtTimecode(currentFrame);
+    commentFrameLabel.textContent = Math.round(currentFrame);
+    renderKeyMarks();
+    const exact = selectedObject === previewCamera ? keyframes.find(k => k.frame === Math.round(currentFrame)) : sceneObjects.find(o => o.mesh === selectedObject)?.keyframes?.find(k => k.frame === Math.round(currentFrame));
+    btnDelKey.disabled = !exact;
+  }
+
+  function deleteKey(owner, key){
+    if (!key) return;
+    pushUndo();
+    const keys = owner === 'camera' ? keyframes : owner.keyframes;
+    const index = keys.indexOf(key);
+    if (index >= 0) keys.splice(index, 1);
+    activeKey = null;
+    renderKeyMarks();
+    applyFrame(currentFrame);
+  }
+  function copyActiveKey(){
+    // 優先用已選取的 key mark；否則若目前影格剛好有 key 也直接複製
+    let src = activeKey;
+    if (!src) {
+      const frame = Math.round(currentFrame);
+      const selectedSceneObject = sceneObjects.find(o => o.mesh === selectedObject);
+      if (selectedSceneObject) {
+        const k = (selectedSceneObject.keyframes || []).find(x => x.frame === frame);
+        if (k) src = { owner: selectedSceneObject, key: k };
+      } else {
+        const k = keyframes.find(x => x.frame === frame);
+        if (k) src = { owner: 'camera', key: k };
+      }
+    }
+    if (!src) {
+      setStatus('目前沒有可複製的 Key（請先點時間軸上的 key 點，或停在有 key 的影格）');
+      return;
+    }
+    keyClipboard = { owner: src.owner, data: cloneData(src.key) };
+    setStatus('已複製 Key：影格 ' + src.key.frame);
+  }
+  function pasteKey(){
+    if (!keyClipboard) {
+      setStatus('剪貼簿沒有 Key，請先 Ctrl+C 複製');
+      return;
+    }
+    const selectedSceneObject = sceneObjects.find(o => o.mesh === selectedObject);
+    const copiedCameraKey = keyClipboard.owner === 'camera';
+    // 預設貼到攝影機；若有選模型且複製的是模型 key 則貼到該模型
+    let owner = 'camera';
+    if (!copiedCameraKey && selectedSceneObject) owner = selectedSceneObject;
+    else if (copiedCameraKey) owner = 'camera';
+    else if (keyClipboard.owner && keyClipboard.owner !== 'camera') owner = keyClipboard.owner;
+    const keys = owner === 'camera' ? keyframes : (owner.keyframes || (owner.keyframes = []));
+    if (!keys) return;
+    pushUndo();
+    const pasted = cloneData(keyClipboard.data);
+    pasted.frame = Math.round(currentFrame);
+    const existing = keys.find(k => k.frame === pasted.frame);
+    if (existing) Object.assign(existing, pasted);
+    else keys.push(pasted);
+    if (owner === 'camera') sortKeyframes();
+    activeKey = { owner, key: existing || pasted };
+    renderKeyMarks();
+    applyFrame(currentFrame);
+    setStatus('已貼上 Key：影格 ' + pasted.frame + '（數值與複製來源相同）');
+  }
+  function addKeyMark(parent, key, owner){
+    const mark = document.createElement('div');
+    mark.className = 'kfmark' + (Math.round(currentFrame) === key.frame ? ' current' : '') + (activeKey && activeKey.key === key ? ' active' : '');
+    mark.style.left = (totalFrames ? (key.frame / totalFrames) * 100 : 0) + '%';
+    mark.title = '影格 ' + key.frame + '（拖曳可調整）';
+    mark.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation();
+      const bounds = parent.getBoundingClientRect(); // capture before applyFrame redraws this lane
+      if (!bounds.width) return;
+      isPlaying = false;
+      pushUndo();
+      activeKey = { owner, key };
+      selectObject(owner === 'camera' ? previewCamera : owner.mesh);
+      applyFrame(key.frame);
+      const move = ev => {
+        const ratio = Math.max(0, Math.min(1, (ev.clientX - bounds.left) / bounds.width));
+        key.frame = Math.round(ratio * totalFrames);
+        renderKeyMarks();
+      };
+      const up = ev => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        applyFrame(key.frame);
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up, { once:true });
+    });
+    mark.addEventListener('contextmenu', e => {
+      e.preventDefault(); e.stopPropagation();
+      activeKey = { owner, key };
+      deleteKey(owner, key);
+    });
+    parent.appendChild(mark);
+  }
+  function renderKeyMarks(){
+    track.querySelectorAll('.kfmark').forEach(el => el.remove());
+    keyframes.forEach(key => addKeyMark(track, key, 'camera'));
+    objectTracks.innerHTML = '';
+    for (const object of sceneObjects){
+      const row = document.createElement('div');
+      row.className = 'trackrow';
+      const label = document.createElement('span');
+      label.className = 'tracklabel';
+      label.textContent = object.name;
+      label.title = object.name;
+      const lane = document.createElement('div');
+      lane.className = 'object-track';
+      (object.keyframes || []).forEach(key => addKeyMark(lane, key, object));
+      row.append(label, lane);
+      objectTracks.appendChild(row);
+    }
+  }
+
+  scrubber.addEventListener('input', () => { isPlaying = false; btnPlay.textContent = '▶ 播放'; applyFrame(parseInt(scrubber.value,10)); });
+  fpsInput.addEventListener('input', () => { fps = Math.max(1, parseInt(fpsInput.value,10)||24); applyFrame(currentFrame); });
+  totalFramesInput.addEventListener('input', () => {
+    totalFrames = Math.max(1, parseInt(totalFramesInput.value,10)||120);
+    scrubber.max = totalFrames;
+    applyFrame(Math.min(currentFrame, totalFrames));
+  });
+
+  btnAddKey.addEventListener('click', () => {
+    const frame = Math.round(currentFrame);
+    pushUndo();
+    const selectedSceneObject = sceneObjects.find(o => o.mesh === selectedObject);
+    if (selectedSceneObject) {
+      const data = Object.assign({ frame }, copyTransform(selectedSceneObject.mesh));
+      const existingObjectKey = (selectedSceneObject.keyframes || []).find(k => k.frame === frame);
+      if (existingObjectKey) Object.assign(existingObjectKey, data); else selectedSceneObject.keyframes.push(data);
+      renderKeyMarks(); btnDelKey.disabled = false;
+      setStatus('模型 Transform Key 已新增：影格 ' + frame);
+      return;
+    }
+    const existing = keyframes.find(k => k.frame === frame);
+    const data = {
+      frame,
+      position: { x: camState.position.x, y: camState.position.y, z: camState.position.z },
+      rotation: { x: camState.rotation.x, y: camState.rotation.y, z: camState.rotation.z },
+      focalLength: camState.focalLength
+    };
+    if (existing) Object.assign(existing, data); else keyframes.push(data);
+    sortKeyframes();
+    renderKeyMarks();
+    btnDelKey.disabled = false;
+    setStatus('已在影格 ' + frame + ' 設定關鍵影格');
+  });
+  btnDelKey.addEventListener('click', () => {
+    const frame = Math.round(currentFrame);
+    const selectedSceneObject = sceneObjects.find(o => o.mesh === selectedObject);
+    const hasKey = selectedSceneObject ? (selectedSceneObject.keyframes || []).some(k => k.frame === frame) : keyframes.some(k => k.frame === frame);
+    if (!hasKey) return;
+    pushUndo();
+    if (selectedSceneObject) selectedSceneObject.keyframes = (selectedSceneObject.keyframes || []).filter(k => k.frame !== frame);
+    else keyframes = keyframes.filter(k => k.frame !== frame);
+    activeKey = null;
+    renderKeyMarks();
+    btnDelKey.disabled = true;
+    setStatus('已刪除影格 ' + frame + ' 的關鍵影格');
+  });
+
+  btnPlay.addEventListener('click', () => {
+    isPlaying = !isPlaying;
+    btnPlay.textContent = isPlaying ? '⏸ 暫停' : '▶ 播放';
+    lastTick = performance.now();
+  });
+
+  /* ============ view mode ============ */
+  let viewMode = 'orbit';
+  const modeOrbit = document.getElementById('modeOrbit'), modePreview = document.getElementById('modePreview');
+  function setViewMode(m){
+    viewMode = m;
+    modeOrbit.classList.toggle('active', m==='orbit');
+    modePreview.classList.toggle('active', m==='preview');
+    cameraHelper.visible = (m === 'orbit');
+    transformControls.camera = m === 'preview' ? previewCamera : orbitCamera;
+    grid.visible = true;
+  }
+  modeOrbit.addEventListener('click', () => setViewMode('orbit'));
+  modePreview.addEventListener('click', () => setViewMode('preview'));
+
+  window.addEventListener('keydown', e => {
+    if (e.target.matches('input, textarea')) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      if (e.shiftKey) redo(); else undo();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+      e.preventDefault(); copyActiveKey(); return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+      e.preventDefault(); pasteKey(); return;
+    }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && activeKey) {
+      e.preventDefault();
+      deleteKey(activeKey.owner, activeKey.key);
+      return;
+    }
+    const key = e.key.toLowerCase();
+    if (key === 'g' || key === 'w') transformControls.setMode('translate');
+    else if (key === 'r') transformControls.setMode('rotate');
+    else if (key === 's') transformControls.setMode('scale');
+    else if (key === 'escape') selectObject(null);
+    else return;
+    e.preventDefault();
+  });
+
+  /* ============ resize ============ */
+  function onResize(){
+    const w = viewport.clientWidth, h = viewport.clientHeight;
+    renderer.setSize(w, h, false);
+    orbitCamera.aspect = w/h; orbitCamera.updateProjectionMatrix();
+    previewCamera.aspect = w/h; previewCamera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', onResize);
+
+  /* ============ render loop ============ */
+  function tick(now){
+    requestAnimationFrame(tick);
+    if (isPlaying) {
+      const dt = (now - lastTick) / 1000; lastTick = now;
+      frameAccum += dt * fps;
+      if (frameAccum >= 1) {
+        const advance = Math.floor(frameAccum); frameAccum -= advance;
+        let next = currentFrame + advance;
+        if (next > totalFrames) {
+          if (loopCheck.checked) next = 0; else { next = totalFrames; isPlaying = false; btnPlay.textContent = '▶ 播放'; }
+        }
+        applyFrame(next);
+      }
+    }
+    const cam = viewMode === 'preview' ? previewCamera : orbitCamera;
+    renderer.render(scene, cam);
+  }
+  onResize();
+  applyFrame(0);
+  requestAnimationFrame(tick);
+
+  /* ============ status helper ============ */
+  const statusEl = document.getElementById('status');
+  let statusTimer = null;
+  function setStatus(msg){
+    statusEl.textContent = msg;
+    if (statusTimer) clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => { statusEl.textContent = ''; }, 4000);
+  }
+
+  /* ============ author name ============ */
+  let authorName = '訪客';
+  const btnAuthorPick = document.getElementById('btnAuthorPick');
+  btnAuthorPick.addEventListener('click', () => {
+    const n = prompt('你的名字（留言與版本紀錄會顯示）：', authorName);
+    if (n && n.trim()) { authorName = n.trim(); btnAuthorPick.textContent = authorName; }
+  });
+
+  /* ============ shared storage: versions ============ */
+  const projectIdInput = document.getElementById('projectId');
+  const versionListEl = document.getElementById('versionList');
+  const commentListEl = document.getElementById('commentList');
+
+  function currentProjectId(){ return (projectIdInput.value || 'demo').trim() || 'demo'; }
+
+  /* ============ live collaboration (PeerJS P2P + optional shared storage) ============ */
+  const collabUsersEl = document.getElementById('collabUsers');
+  const syncStateEl = document.getElementById('syncState');
+  let latestRemoteChange = 0, lastLiveFingerprint = '', collabStarted = false;
+  const avatarColors = ['#FF5809','#d9653b','#61886a','#876db1','#b58b42'];
+
+  // PeerJS state
+  let peer = null;
+  let isHost = false;
+  let peerConnections = []; // DataConnections
+  let peerUserMap = {}; // peerId -> {author, seenAt}
+  let peerRoomId = '';
+  let reconnectTimer = null;
+  // localDragging is mirrored from transformControls via window.__sdLocalDragging
+  function isLocalDragging(){ return !!window.__sdLocalDragging; }
+
+  function liveScenePayload(){
+    return {
+      updatedAt: Date.now(), author: authorName,
+      camera:{ position:camState.position.toArray(), rotation:[camState.rotation.x,camState.rotation.y,camState.rotation.z], focalLength:camState.focalLength },
+      keyframes: cloneData(keyframes),
+      objects: sceneObjects.map(o => ({ id:o.id, name:o.name, transform:copyTransform(o.mesh), keyframes:cloneData(o.keyframes || []) }))
+    };
+  }
+
+  function renderCollaborators(users){
+    collabUsersEl.innerHTML = '';
+    const list = users || Object.values(peerUserMap);
+    // Always include self
+    const me = authorName || '訪客';
+    const all = [{author: me}].concat(list.filter(u => u.author && u.author !== me));
+    const unique = [];
+    const seen = new Set();
+    for (const u of all) {
+      const key = (u.author || '').toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      unique.push(u);
+    }
+    unique.slice(0, 6).forEach((user, i) => {
+      const avatar = document.createElement('span');
+      avatar.className = 'collab-avatar';
+      avatar.style.background = avatarColors[i % avatarColors.length];
+      avatar.textContent = (user.author || '?').trim().slice(0,1).toUpperCase();
+      avatar.title = user.author + (user.author === me ? '（你）' : '');
+      collabUsersEl.appendChild(avatar);
+    });
+    const count = unique.length;
+    if (isHost) {
+      syncStateEl.textContent = count > 1 ? 'Host · ' + count + ' 人共編' : 'Host · 等待加入';
+    } else if (peerConnections.length) {
+      syncStateEl.textContent = count > 1 ? count + ' 人共同編輯' : '已連線';
+    } else {
+      syncStateEl.textContent = peer ? '連線中…' : (window.storage ? 'Storage 模式' : '離線');
+    }
+  }
+
+  function applyLiveScene(data){
+    if (!data || !data.camera) return;
+    if (isLocalDragging() || isPlaying) return; // protect local interaction
+    keyframes = data.keyframes || [];
+    camState.position.fromArray(data.camera.position || [0,1.6,6]);
+    camState.rotation.set(...(data.camera.rotation || [0,0,0]));
+    camState.focalLength = data.camera.focalLength || 35;
+    for (const saved of data.objects || []){
+      const object = sceneObjects.find(o => o.id === saved.id) || sceneObjects.find(o => o.name === saved.name);
+      if (!object) continue;
+      if (saved.transform) applyObjectState(object.mesh, saved.transform);
+      object.keyframes = saved.keyframes || [];
+    }
+    applyCamState(); syncInputsFromState(); renderKeyMarks();
+  }
+
+  function broadcastPeer(msg){
+    try {
+      const str = JSON.stringify(msg);
+      peerConnections.forEach(conn => {
+        try {
+          if (conn && conn.open) conn.send(str);
+        } catch(e) {}
+      });
+    } catch(e) {}
+  }
+
+  function handlePeerMessage(raw, fromPeerId){
+    let msg;
+    try {
+      msg = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    } catch(e) { return; }
+    if (!msg || !msg.type) return;
+    try {
+
+    if (msg.type === 'hello') {
+      peerUserMap[fromPeerId] = { author: msg.author || '訪客', seenAt: Date.now() };
+      renderCollaborators();
+      // Host replies with current scene + user list
+      if (isHost) {
+        const conn = peerConnections.find(c => c.peer === fromPeerId);
+        if (conn && conn.open) {
+          try {
+            conn.send(JSON.stringify({
+              type: 'welcome',
+              author: authorName,
+              users: Object.values(peerUserMap).concat([{author: authorName}]),
+              scene: liveScenePayload()
+            }));
+          } catch(e) {}
+        }
+        // Also notify others of new user
+        broadcastPeer({ type: 'presence', users: Object.values(peerUserMap).concat([{author: authorName}]) });
+      }
+      return;
+    }
+
+    if (msg.type === 'welcome' || msg.type === 'scene') {
+      if (msg.scene && msg.scene.author !== authorName && msg.scene.updatedAt > latestRemoteChange) {
+        latestRemoteChange = msg.scene.updatedAt;
+        applyLiveScene(msg.scene);
+        lastLiveFingerprint = JSON.stringify(Object.assign({}, liveScenePayload(), {updatedAt:0}));
+        syncStateEl.textContent = (msg.scene.author || '遠端') + ' 剛剛更新';
+      }
+      // Host rebroadcasts scene updates so all clients stay in sync
+      if (isHost && msg.type === 'scene' && msg.scene) {
+        peerConnections.forEach(conn => {
+          if (conn.open && conn.peer !== fromPeerId) {
+            try { conn.send(JSON.stringify(msg)); } catch(e) {}
+          }
+        });
+      }
+      if (msg.users) {
+        // merge presence
+        msg.users.forEach(u => {
+          if (u.author) peerUserMap['u_' + u.author] = { author: u.author, seenAt: Date.now() };
+        });
+        renderCollaborators();
+      }
+      return;
+    }
+
+    if (msg.type === 'presence') {
+      if (msg.users) {
+        msg.users.forEach(u => {
+          if (u.author) peerUserMap['u_' + u.author] = { author: u.author, seenAt: Date.now() };
+        });
+        renderCollaborators();
+      }
+      return;
+    }
+
+    if (msg.type === 'user-left') {
+      Object.keys(peerUserMap).forEach(k => {
+        if (peerUserMap[k].author === msg.author) delete peerUserMap[k];
+      });
+      renderCollaborators();
+    }
+    } catch(e) {}
+  }
+
+  function setupConnection(conn){
+    conn.on('open', () => {
+      if (!peerConnections.find(c => c.peer === conn.peer)) peerConnections.push(conn);
+      // Introduce ourselves
+      try {
+        conn.send(JSON.stringify({ type: 'hello', author: authorName || '訪客' }));
+      } catch(e) {}
+      renderCollaborators();
+      setStatus('Peer 已連線：' + (conn.peer || '').slice(0, 8));
+    });
+    conn.on('data', data => handlePeerMessage(data, conn.peer));
+    conn.on('close', () => {
+      peerConnections = peerConnections.filter(c => c.peer !== conn.peer);
+      delete peerUserMap[conn.peer];
+      renderCollaborators();
+    });
+    conn.on('error', err => {
+      console.warn('Peer connection error', err);
+    });
+  }
+
+  function destroyPeer(){
+    try {
+      if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+      peerConnections.forEach(c => { try { c.close(); } catch(e) {} });
+      peerConnections = [];
+      peerUserMap = {};
+      if (peer) {
+        try {
+          peer.removeAllListeners && peer.removeAllListeners();
+          if (!peer.destroyed) peer.destroy();
+        } catch(e) {}
+        peer = null;
+      }
+      isHost = false;
+    } catch(e) {}
+  }
+
+  function startPeerJS(){
+    if (typeof Peer === 'undefined') {
+      syncStateEl.textContent = 'PeerJS 未載入';
+      return;
+    }
+    try {
+      destroyPeer();
+      const pid = currentProjectId();
+      peerRoomId = pid;
+      const safePid = pid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'demo';
+      const hostId = 'sd-' + safePid + '-host';
+
+      const ice = {
+        iceServers: [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:global.stun.twilio.com:3478' }
+        ]
+      };
+
+      // Try to become host first
+      peer = new Peer(hostId, { debug: 0, config: ice });
+
+      peer.on('open', () => {
+        try {
+          isHost = true;
+          syncStateEl.textContent = 'Host · 等待加入';
+          setStatus('你是房間 Host（專案：' + pid + '）');
+          renderCollaborators();
+          peer.on('connection', conn => setupConnection(conn));
+        } catch (e) {}
+      });
+
+      peer.on('error', err => {
+        try {
+          if (err && err.type === 'unavailable-id') {
+            // Host taken → become client
+            const old = peer;
+            peer = null;
+            try { if (old && !old.destroyed) old.destroy(); } catch (e) {}
+
+            peer = new Peer({ debug: 0, config: ice });
+            peer.on('open', () => {
+              try {
+                isHost = false;
+                syncStateEl.textContent = '連線中…';
+                const conn = peer.connect(hostId, { reliable: true });
+                setupConnection(conn);
+                peer.on('connection', c => setupConnection(c));
+              } catch (e) {}
+            });
+            peer.on('error', () => {
+              syncStateEl.textContent = '連線失敗，重試中';
+              if (peerRoomId === currentProjectId()) {
+                reconnectTimer = setTimeout(startPeerJS, 5000);
+              }
+            });
+            peer.on('disconnected', () => {
+              try {
+                if (peer && !peer.destroyed) peer.reconnect();
+              } catch (e) {}
+            });
+          } else {
+            syncStateEl.textContent = 'Peer 錯誤';
+            if (peerRoomId === currentProjectId()) {
+              reconnectTimer = setTimeout(startPeerJS, 6000);
+            }
+          }
+        } catch (e) {}
+      });
+
+      peer.on('disconnected', () => {
+        try {
+          syncStateEl.textContent = '重新連線中…';
+          if (peer && !peer.destroyed) peer.reconnect();
+        } catch (e) {}
+      });
+    } catch (e) {
+      syncStateEl.textContent = 'Peer 啟動失敗';
+    }
+  }
+
+  // Storage-based presence & scene (kept as complementary channel)
+  async function refreshCollaborators(){
+    if (!window.storage) {
+      renderCollaborators();
+      return;
+    }
+    const pid = currentProjectId(), me = authorName || '匿名';
+    const now = Date.now();
+    try {
+      await window.storage.set('collab:user:' + pid + ':' + me, JSON.stringify({author:me, seenAt:now}), true);
+      let index = [];
+      try { index = JSON.parse((await window.storage.get('collab:index:' + pid, true)).value); } catch(e) {}
+      if (!index.includes(me)) { index.push(me); await window.storage.set('collab:index:' + pid, JSON.stringify(index), true); }
+      const reads = await Promise.all(index.map(async name => { try { return JSON.parse((await window.storage.get('collab:user:' + pid + ':' + name, true)).value); } catch(e) { return null; } }));
+      const storageUsers = reads.filter(user => user && now - user.seenAt < 15000);
+      // merge into peerUserMap for unified rendering
+      storageUsers.forEach(u => { peerUserMap['storage_' + u.author] = u; });
+      renderCollaborators();
+    } catch(e) {
+      if (!peer) syncStateEl.textContent = '離線';
+    }
+  }
+
+  async function syncLiveScene(){
+    if (isPlaying || isLocalDragging()) return;
+    const payload = liveScenePayload();
+    const fingerprint = JSON.stringify(Object.assign({}, payload, {updatedAt:0}));
+    if (fingerprint === lastLiveFingerprint) return;
+    lastLiveFingerprint = fingerprint;
+
+    // PeerJS broadcast
+    if (peerConnections.length) {
+      const msg = { type: 'scene', scene: payload };
+      if (isHost) {
+        broadcastPeer(msg);
+      } else {
+        // clients send to host; host will re-broadcast on receive if needed
+        broadcastPeer(msg);
+      }
+    }
+
+    // Storage fallback / complement
+    if (window.storage) {
+      try {
+        await window.storage.set('collab:scene:' + currentProjectId(), JSON.stringify(payload), true);
+        if (!peerConnections.length) syncStateEl.textContent = '已同步 (Storage)';
+      } catch(e) {}
+    }
+  }
+
+  async function pullLiveScene(){
+    if (!window.storage || isLocalDragging()) return;
+    try {
+      const remote = JSON.parse((await window.storage.get('collab:scene:' + currentProjectId(), true)).value);
+      if (remote.author !== authorName && remote.updatedAt > latestRemoteChange) {
+        latestRemoteChange = remote.updatedAt;
+        applyLiveScene(remote);
+        lastLiveFingerprint = JSON.stringify(Object.assign({}, liveScenePayload(), {updatedAt:0}));
+        syncStateEl.textContent = remote.author + ' 剛剛更新';
+      }
+    } catch(e) { /* no shared scene yet */ }
+  }
+
+  function startCollaboration(){
+    if (collabStarted) return;
+    collabStarted = true;
+    try {
+      startPeerJS();
+      refreshCollaborators();
+      pullLiveScene();
+      setInterval(() => { try { refreshCollaborators(); } catch(e) {} }, 5000);
+      setInterval(() => { try { pullLiveScene(); } catch(e) {} }, 2500);
+      setInterval(() => { try { syncLiveScene(); } catch(e) {} }, 900);
+
+      projectIdInput.addEventListener('change', () => {
+        setTimeout(() => {
+          try {
+            if (currentProjectId() !== peerRoomId) startPeerJS();
+          } catch(e) {}
+        }, 300);
+      });
+      btnAuthorPick.addEventListener('click', () => {
+        setTimeout(() => {
+          try {
+            if (peerConnections.length) broadcastPeer({ type: 'hello', author: authorName });
+            renderCollaborators();
+          } catch(e) {}
+        }, 100);
+      });
+    } catch(e) {
+      syncStateEl.textContent = '共編啟動失敗';
+    }
+  }
+
+  async function saveVersion(){
+    const pid = currentProjectId();
+    const note = document.getElementById('versionNote').value.trim();
+    const payload = {
+      savedAt: Date.now(),
+      author: authorName,
+      note,
+      totalFrames, fps,
+      keyframes,
+      objectKeyframes: sceneObjects.map(o => ({ name:o.name, keyframes:o.keyframes || [] }))
+    };
+    // attempt to include obj text if small enough
+    let objPayload = null;
+    if (sceneObjects.length === 1 && sceneObjects[0].text && sceneObjects[0].text.length < 4_000_000) {
+      objPayload = { name: sceneObjects[0].name, text: sceneObjects[0].text };
+    }
+    const versionKey = 'v_' + Date.now() + '_' + Math.floor(Math.random()*1000);
+    try {
+      await window.storage.set('scene:' + pid + ':' + versionKey, JSON.stringify(payload), true);
+      if (objPayload) {
+        try { await window.storage.set('obj:' + pid + ':' + versionKey, JSON.stringify(objPayload), true); } catch(e){ /* too big or failed, skip */ }
+      }
+      let idx = [];
+      try {
+        const r = await window.storage.get('index:' + pid, true);
+        idx = JSON.parse(r.value);
+      } catch(e) { idx = []; }
+      idx.push({ key: versionKey, savedAt: payload.savedAt, author: authorName, note, hasObj: !!objPayload });
+      await window.storage.set('index:' + pid, JSON.stringify(idx), true);
+      setStatus('已儲存版本');
+      document.getElementById('versionNote').value = '';
+      loadVersionList();
+    } catch(e) {
+      setStatus('儲存失敗：' + e.message);
+    }
+  }
+
+  async function loadVersionList(){
+    const pid = currentProjectId();
+    versionListEl.innerHTML = '<div class="empty-list">載入中…</div>';
+    try {
+      const r = await window.storage.get('index:' + pid, true);
+      const idx = JSON.parse(r.value).sort((a,b) => b.savedAt - a.savedAt);
+      if (!idx.length) { versionListEl.innerHTML = '<div class="empty-list">此專案尚無版本。</div>'; return; }
+      versionListEl.innerHTML = '';
+      for (const item of idx){
+        const div = document.createElement('div');
+        div.className = 'versionitem';
+        const date = new Date(item.savedAt).toLocaleString('zh-TW');
+        div.innerHTML = `
+          <div class="meta">${item.author || '匿名'} · ${date}${item.hasObj ? ' · 含模型檔' : ''}</div>
+          <div class="note">${item.note ? item.note : '（無備註）'}</div>
+        `;
+        const actions = document.createElement('div');
+        actions.className = 'actions';
+        const loadBtn = document.createElement('button');
+        loadBtn.textContent = '載入這個版本';
+        loadBtn.onclick = () => loadVersion(pid, item.key);
+        actions.appendChild(loadBtn);
+        div.appendChild(actions);
+        versionListEl.appendChild(div);
+      }
+    } catch(e) {
+      versionListEl.innerHTML = '<div class="empty-list">此專案尚無版本，或讀取失敗。</div>';
+    }
+  }
+
+  async function loadVersion(pid, key){
+    try {
+      const r = await window.storage.get('scene:' + pid + ':' + key, true);
+      const payload = JSON.parse(r.value);
+      keyframes = payload.keyframes || [];
+      totalFrames = payload.totalFrames || 120;
+      fps = payload.fps || 24;
+      totalFramesInput.value = totalFrames;
+      fpsInput.value = fps;
+      scrubber.max = totalFrames;
+      sortKeyframes();
+      applyFrame(0);
+      setStatus('已載入版本');
+      try {
+        const or = await window.storage.get('obj:' + pid + ':' + key, true);
+        const objPayload = JSON.parse(or.value);
+        if (confirm('這個版本附有模型檔「' + objPayload.name + '」，要一併載入嗎？（會加入場景，不會取代目前物件）')) {
+          const mesh = buildMeshFromOBJText(objPayload.text, objPayload.name);
+          scene.add(mesh);
+          const savedObject = (payload.objectKeyframes || []).find(o => o.name === objPayload.name);
+          sceneObjects.push({ id: 'obj_' + Date.now(), name: objPayload.name, mesh, text: objPayload.text, keyframes: savedObject ? savedObject.keyframes : [] });
+          refreshObjList();
+        }
+      } catch(e) { /* no obj attached, fine */ }
+    } catch(e) {
+      setStatus('載入失敗：' + e.message);
+    }
+  }
+
+  document.getElementById('btnSaveVersion').addEventListener('click', saveVersion);
+  document.getElementById('btnRefreshVersions').addEventListener('click', loadVersionList);
+
+  /* ============ shared storage: comments ============ */
+  async function addComment(){
+    const pid = currentProjectId();
+    const text = document.getElementById('commentText').value.trim();
+    if (!text) return;
+    const entry = { frame: Math.round(currentFrame), author: authorName, text, time: Date.now() };
+    let list = [];
+    try {
+      const r = await window.storage.get('comments:' + pid, true);
+      list = JSON.parse(r.value);
+    } catch(e) { list = []; }
+    list.push(entry);
+    try {
+      await window.storage.set('comments:' + pid, JSON.stringify(list), true);
+      document.getElementById('commentText').value = '';
+      setStatus('留言已送出');
+      loadComments();
+    } catch(e) {
+      setStatus('留言送出失敗：' + e.message);
+    }
+  }
+
+  async function loadComments(){
+    const pid = currentProjectId();
+    commentListEl.innerHTML = '<div class="empty-list">載入中…</div>';
+    try {
+      const r = await window.storage.get('comments:' + pid, true);
+      const list = JSON.parse(r.value).sort((a,b) => b.time - a.time);
+      if (!list.length) { commentListEl.innerHTML = '<div class="empty-list">此專案尚無留言。</div>'; return; }
+      commentListEl.innerHTML = '';
+      for (const c of list){
+        const div = document.createElement('div');
+        div.className = 'commentitem';
+        const date = new Date(c.time).toLocaleString('zh-TW');
+        div.innerHTML = `
+          <div class="meta">${c.author || '匿名'} · <span class="jump">影格 ${c.frame}</span> · ${date}</div>
+          <div class="text">${c.text.replace(/</g,'&lt;')}</div>
+        `;
+        div.querySelector('.jump').addEventListener('click', () => { applyFrame(c.frame); document.querySelector('.tabbtn[data-tab="camera"]').click(); });
+        commentListEl.appendChild(div);
+      }
+    } catch(e) {
+      commentListEl.innerHTML = '<div class="empty-list">此專案尚無留言，或讀取失敗。</div>';
+    }
+  }
+
+  document.getElementById('btnAddComment').addEventListener('click', addComment);
+  document.getElementById('btnRefreshComments').addEventListener('click', loadComments);
+
+  // initial load attempt
+  loadVersionList();
+  loadComments();
+  startCollaboration();
+
+})();
+</script>
+</body>
+</html>
